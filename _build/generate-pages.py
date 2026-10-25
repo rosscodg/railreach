@@ -2383,6 +2383,203 @@ def generate_peak_gap(terminals, stations, total):
     return slug
 
 
+# ── Timetable change page ──────────────────────────────────────────────────
+# Built only when _build/data/timetable-diff.json exists, which is the output
+# of timetable-diff.py. No diff, no page: a timetable-change story with
+# nothing measured behind it is the kind of thing this site exists not to
+# publish.
+TIMETABLE_DIFF = os.path.join(BASE, '_build', 'data', 'timetable-diff.json')
+TIMETABLE_SLUG = 'timetable-change'
+
+
+def _season(iso):
+    """"December 2026" from an ISO date, for a page title people will search."""
+    y, m = int(iso[:4]), int(iso[5:7])
+    names = ('January', 'February', 'March', 'April', 'May', 'June', 'July',
+             'August', 'September', 'October', 'November', 'December')
+    return f'{names[m - 1]} {y}'
+
+
+def generate_timetable_change(terminals, stations, total):
+    """What the timetable change actually did, station by station.
+
+    The twice-yearly change is covered everywhere from the operator's press
+    release and nowhere from measurement, because measuring it needs a
+    before and an after. stations.json is versioned, so git is the archive.
+    """
+    global REPORT_SUBJECT
+    REPORT_SUBJECT = ''
+    if not os.path.exists(TIMETABLE_DIFF):
+        return None
+    with open(TIMETABLE_DIFF) as f:
+        d = json.load(f)
+
+    after_rev = d['after'].get('lastReviewed') or REVIEW_DATE
+    before_rev = d['before'].get('lastReviewed') or ''
+    season = _season(after_rev)
+    slug = TIMETABLE_SLUG
+    sm = d['summary']
+    peak = d['movers']['peak']
+    fast = d['movers']['fastest']
+
+    if not peak and not fast and not sm['new_routes']:
+        print(f"  skipped /{slug}/ (diff shows no change worth a page)")
+        return None
+
+    def link(m):
+        sl = STATION_SLUGS.get(m['station'])
+        nm = esc(m['station'])
+        return f'<a href="/stations/{sl}/">{nm}</a>' if sl else nm
+
+    def rows(movers, n=25):
+        return '\n'.join(
+            '<tr><td>' + link(m) + '</td>'
+            '<td><a href="/terminals/' + TERMINAL_META[m['code']]['slug'] + '/">'
+            + TERMINAL_META[m['code']]['name'] + '</a></td>'
+            '<td>' + str(m['before']) + ' min</td>'
+            '<td><strong>' + str(m['after']) + ' min</strong></td>'
+            '<td class="gap-wide">' + ('%+d' % m['delta']) + ' min</td></tr>'
+            for m in movers[:n])
+
+    faster = [m for m in peak if m['delta'] < 0]
+    slower = [m for m in peak if m['delta'] > 0]
+
+    term_rows = '\n'.join(
+        '<tr><td><a href="/terminals/' + TERMINAL_META[t['code']]['slug'] + '/">'
+        + TERMINAL_META[t['code']]['name'] + '</a></td>'
+        '<td>' + str(t['faster']) + '</td><td>' + str(t['slower']) + '</td>'
+        '<td class="gap-wide">' + ('%+g' % t['median_delta']) + ' min</td></tr>'
+        for t in d['by_terminal'])
+
+    headline = (
+        f"{len(faster)} commuter routes into London got quicker in the "
+        f"{season} timetable and {len(slower)} got slower, measured on the "
+        f"service a commuter actually catches."
+    )
+
+    faqs_html = (
+        f'<h3>Did the {season} timetable change make my commute faster?</h3>\n'
+        f'<p>Across {sm["routes_compared"]} routes measured both before and after, '
+        f'{len(faster)} improved in the morning peak and {len(slower)} got worse. '
+        f'{sm["unchanged"]} were unchanged. Find your station in the tables above, '
+        f'or on its own page.</p>\n'
+        f'<h3>Why does this differ from the operator’s announcement?</h3>\n'
+        f'<p>Operators describe what they have added. This compares the whole '
+        f'timetable before against the whole timetable after, including the '
+        f'services that were removed or retimed, and reports the median peak '
+        f'journey rather than the fastest train of the day.</p>\n'
+        f'<h3>How was this measured?</h3>\n'
+        f'<p>Two measured snapshots of the same {len(TERMINAL_META)} London '
+        f'terminals, computed from Darwin timetable files published by the Rail '
+        f'Delivery Group. Before: {", ".join(d["before"]["sampleDays"]) or "earlier sample"}. '
+        f'After: {", ".join(d["after"]["sampleDays"]) or "current sample"}. Scheduled '
+        f'times only, so this is what the timetable promises, not what ran.</p>')
+
+    ld = json.dumps([
+        json.loads(breadcrumb_ld([("RailReach", "/"),
+                                  (f"{season} timetable change", f"/{slug}/")])),
+        json.loads(faq_ld_from_html(faqs_html)),
+        webpage_ld(f"{season} timetable change: what moved", headline,
+                   f"{SITE}/{slug}/", "London commuter journey times before and after"),
+    ], indent=0)
+
+    def table(title, note, caption, movers, head):
+        if not movers:
+            return ''
+        return ('<h2>' + title + '</h2>\n<p>' + note + '</p>\n'
+                '<div class="table-scroll">\n<table>\n<caption>' + caption + '</caption>\n'
+                '<thead><tr>' + head + '</tr></thead>\n<tbody>\n'
+                + rows(movers) + '\n</tbody>\n</table>\n</div>\n\n')
+
+    head_cols = ('<th>Station</th><th>Terminal</th><th>Before</th><th>After</th>'
+                 '<th>Change</th>')
+
+    body = (
+        '\n<body>\n' + site_header('') + '\n'
+        + crumbs([("RailReach", "/"), (f"{season} timetable change", None)]) + '\n'
+        '<main id="content" class="page-content">\n<div class="wrap">\n'
+        '<h1>' + season + ' timetable change: what actually moved</h1>\n'
+        '<p class="lede">' + headline + '</p>\n'
+        '<p class="lede-links">Measured before and after from the same source, '
+        'across ' + str(sm['routes_compared']) + ' routes. Browse the '
+        '<a href="/">map</a> or see how far advertised times sit from real ones on '
+        'the <a href="/' + PEAK_GAP_SLUG + '/">peak penalty</a> page.</p>\n\n'
+
+        '<h2>The change in one table</h2>\n'
+        '<div class="table-scroll">\n<table>\n'
+        '<caption>Routes measured before and after the ' + season + ' change</caption>\n'
+        '<thead><tr><th>Measure</th><th>Quicker</th><th>Slower</th><th>Unchanged</th></tr></thead>\n'
+        '<tbody>\n'
+        '<tr><td>Typical peak journey</td><td>' + str(sm['peak_faster']) + '</td>'
+        '<td>' + str(sm['peak_slower']) + '</td><td>' + str(sm['unchanged']) + '</td></tr>\n'
+        '<tr><td>Fastest advertised</td><td>' + str(sm['fastest_faster']) + '</td>'
+        '<td>' + str(sm['fastest_slower']) + '</td><td></td></tr>\n'
+        '</tbody>\n</table>\n</div>\n'
+        '<p>The two rows move independently, and the first is the one that matters. '
+        'Adding a single early express improves the advertised figure and changes '
+        'nothing about the 08:10.</p>\n\n'
+
+        + table('Where the peak got worse',
+                'Ranked by how much longer the median peak journey now takes.',
+                'Routes whose typical peak journey got longer', slower, head_cols)
+        + table('Where the peak got better',
+                'The improvements, on the same measure.',
+                'Routes whose typical peak journey got shorter', faster, head_cols)
+        + ('<h2>By London terminal</h2>\n'
+           '<p>Net effect on each approach into London.</p>\n'
+           '<div class="table-scroll">\n<table>\n'
+           '<caption>Peak journey changes by terminal</caption>\n'
+           '<thead><tr><th>Terminal</th><th>Routes quicker</th><th>Routes slower</th>'
+           '<th>Median change</th></tr></thead>\n<tbody>\n' + term_rows
+           + '\n</tbody>\n</table>\n</div>\n\n' if term_rows else '')
+
+        + ('<h2>New routes</h2>\n<p>' + str(sm['new_routes'])
+           + ' station-to-terminal pairs are timed in this release that were not '
+           'before. That can mean a genuinely new service or simply one that now '
+           'falls inside the 90-minute threshold.</p>\n\n' if sm['new_routes'] else '')
+
+        + '<h2>What this does and does not show</h2>\n'
+        '<p>Scheduled times, before and after, from the same source and the same '
+        'method. It is what the timetable promises, not what ran: delays, '
+        'cancellations and engineering work are not in the feed, and a change that '
+        'looks small here can feel large on a platform.</p>\n'
+        '<p>Both snapshots are midweek samples. A route whose service pattern varies '
+        'through the week is represented by those days and no others.</p>\n\n'
+
+        '<h2>Citing this comparison</h2>\n'
+        '<p>Both datasets are published under a '
+        '<a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener" target="_blank">'
+        'Creative Commons Attribution 4.0</a> licence, as '
+        '<a href="/data/journey-times.csv">CSV</a> and '
+        '<a href="/data/journey-times.json">JSON</a>. Journalists are welcome to '
+        'reuse this with a link to RailReach, and the '
+        '<a href="/about/">methodology</a> sets out how each figure is measured.</p>\n'
+        '<p class="cite-block">RailReach, &ldquo;' + season + ' timetable change: what '
+        'actually moved&rdquo;, ' + after_rev + '. ' + SITE + '/' + slug + '/</p>\n\n'
+
+        '<h2>Frequently asked questions</h2>\n' + faqs_html + '\n\n'
+        + data_note() + '\n</div>\n</main>\n'
+        '<script type="application/ld+json">' + ld + '</script>\n'
+        + site_footer(total))
+
+    html = head(
+        title=season + " Timetable Change | What Changed for London Commuters",
+        desc=headline + " Measured before and after from Rail Delivery Group "
+             "timetable data.",
+        canonical=SITE + "/" + slug + "/",
+        og_title=season + " timetable change: what actually moved",
+        og_desc=headline,
+        md=False, leaflet=False,
+    ) + body
+
+    outdir = os.path.join(BASE, slug)
+    os.makedirs(outdir, exist_ok=True)
+    write_html(os.path.join(outdir, 'index.html'), html)
+    print(f"  wrote /{slug}/ ({season}: {len(faster)} quicker, {len(slower)} slower"
+          f"{', ' + str(sm['new_routes']) + ' new routes' if sm['new_routes'] else ''})")
+    return slug
+
+
 def generate_commute_pages(terminals, stations, total):
     """A page per journey-time band, listing everywhere inside it."""
     global REPORT_SUBJECT
@@ -3339,6 +3536,10 @@ def generate_sitemap():
              for cap, _framing in COMMUTE_BANDS]
     urls += [("/best-commuter-towns-to-london/", "monthly", "0.9")]
     urls += [(f"/{PEAK_GAP_SLUG}/", "monthly", "0.9")]
+    # Only when the page exists; a sitemap entry for a page that was never
+    # built is a 404 announced to Google.
+    if os.path.exists(os.path.join(BASE, TIMETABLE_SLUG, "index.html")):
+        urls += [(f"/{TIMETABLE_SLUG}/", "monthly", "0.9")]
     urls += [(f"/terminals/{m['slug']}/", "monthly", "0.8") for m in TERMINAL_META.values()]
     urls += [(f"/stations/{s}/", "monthly", "0.7") for s in STATION_SLUGS.values()]
 
@@ -3816,6 +4017,7 @@ def main():
     generate_commute_pages(terminals, stations, total)
     generate_best_towns(terminals, stations, total)
     generate_peak_gap(terminals, stations, total)
+    generate_timetable_change(terminals, stations, total)
     generate_about(stations, counts, total, len(page_info))
 
     print("\nService worker, sitemap, llms.txt and dataset exports...")

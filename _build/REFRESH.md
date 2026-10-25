@@ -119,6 +119,39 @@ commands.
 
 8. **Verify, commit, push.** Pushing to `main` deploys to GitHub Pages.
 
+### Publishing what changed
+
+A timetable change is news and nobody measures it — operators describe what
+they added, not what moved. `stations.json` is versioned, so git is the
+archive and the before/after comparison is already available.
+
+Run this **after** rebuilding the dataset on the new sample, with `--before`
+set to the last commit that carried the old one:
+
+```bash
+python3 _build/timetable-diff.py --before <sha> --json _build/data/timetable-diff.json
+python3 _build/generate-pages.py
+```
+
+That writes `/timetable-change/`, titled from the new review date (so a
+December sample gives "December 2026 timetable change"). Without the JSON the
+page is not built and is kept out of the sitemap — no diff, no story.
+
+Read the printed report before publishing. It separates two measures that move
+independently:
+
+- **peak** — the median direct service arriving 07:00-09:30, and the one to
+  lead with
+- **fastest** — the advertised figure, which a single new early express moves
+  without changing anyone's commute
+
+The tool refuses to compare snapshots with different terminal sets, because
+that is a structural change rather than a timetable one and every route would
+read as new.
+
+The page is overwritten each time it runs. To keep a past one, move it to a
+dated slug before the next refresh.
+
 ### What the sample check refuses
 
 `feed.py` stops the run rather than publishing a measurement it cannot stand
