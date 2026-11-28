@@ -15,59 +15,45 @@ send mail pretending to be railreach.co.uk, because nothing says they can't.
 
 ---
 
-## Option A — a Google Workspace domain alias (recommended)
+## Keeping railreach.co.uk entirely separate from justmovein.com
 
-`justmovein.com` already runs on Google Workspace: its MX records point at
-`aspmx.l.google.com`, and it has SPF, DKIM and a DMARC record reporting to
-Postmark. If you administer that Workspace, this is the best option by a wide
-margin.
+Ruled out: the Google Workspace domain alias. It was the cheapest and had the
+best deliverability, but it ties the two domains to one Workspace, which is
+exactly what we do not want.
 
-Google Workspace lets you add a **domain alias** at no extra cost. Every
-existing user gets the same mailbox at the new domain — `ross@justmovein.com`
-also receives at `ross@railreach.co.uk`, and Gmail can send as either. No new
-subscription, no relay, no forwarding, and you inherit Google's sending
-reputation instead of starting from zero.
+What follows is verified from Porkbun's and Zoho's own pages, 28 Nov 2026.
+Free tiers move — re-check at signup.
 
-Note the distinction: a **domain alias** mirrors your existing users and is
-free. A **secondary domain** creates separate users and is charged per user.
-You want the alias.
+### What Porkbun actually offers
 
-1. Admin console → **Domains** → *Manage domains* → *Add a domain* → choose
-   **domain alias of justmovein.com**.
-2. Verify ownership with the TXT record Google gives you (add it at Porkbun).
-3. Add Google's MX records at Porkbun for railreach.co.uk.
-4. Admin console → **Apps → Google Workspace → Gmail → Authenticate email** →
-   generate a DKIM key **for railreach.co.uk specifically**, add the record,
-   then click *Start authentication*. Do not skip this — without it your mail
-   is signed for the wrong domain and DMARC alignment fails.
-5. Add SPF and DMARC (records below).
-6. Gmail → Settings → Accounts → *Send mail as* → pick `ross@railreach.co.uk`
-   and set it as default when writing to press.
-
-Then run the checker with `--dkim google`.
-
-### DNS records at Porkbun (Option A)
-
-| Type | Host | Value | Notes |
+| Product | Cost | Receives | Sends |
 | --- | --- | --- | --- |
-| MX | `@` | the five `aspmx` hosts Google lists | priorities as Google gives them |
-| TXT | `@` | `v=spf1 include:_spf.google.com ~all` | exactly one SPF record, ever |
-| TXT | `google._domainkey` | the long `v=DKIM1; k=rsa; p=…` from the admin console | generate for railreach.co.uk, not justmovein.com |
-| TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:ross@justmovein.com` | start at `p=none` |
+| Email Forwarding | **Free**, up to 20 addresses per domain | yes | **no** |
+| Porkbun Email | $3.00/month, i.e. $36.00/year | yes | yes |
+| Proton Mail | from $5.99/month | yes | yes |
+
+Porkbun is explicit that forwarding is receive-only — a Porkbun Email inbox
+"allow[s] you to send and receive email, rather than just receive like a
+forwarding address can." Additional forwarding addresses beyond 20 are $3.00
+each per year. Porkbun Email lists webmail, POP3 and IMAP; it does not name
+SMTP on the page, though a mailbox with IMAP will have it in practice.
 
 ---
 
-## Option B — Porkbun forwarding plus a free relay
+## Recommended: Porkbun forwarding + a free relay + Gmail
 
-Use this if you do not administer that Workspace, or want railreach.co.uk kept
-separate from justmovein.com.
+Free, and it keeps outreach in Gmail — which matters more than it sounds.
+You will be sending four pitches, chasing once, and handling replies. Doing
+that in the inbox you already live in beats a second webmail you forget to
+check.
 
-**Receiving:** Porkbun includes free email forwarding with the domain. Point
-`ross@railreach.co.uk` at whichever inbox you actually read. Porkbun adds the
-MX records for you.
+**Receiving** — Porkbun's free forwarding. Point `ross@railreach.co.uk` at any
+inbox you like. **The forwarding destination is never visible to recipients**,
+so this does not link the domains in any way a journalist or Google can see.
+If you want no justmovein association at all, forward to a personal address.
 
-**Sending:** you need an SMTP relay, because Gmail will not send as a domain it
-cannot authenticate for. Free tiers that include SMTP:
+**Sending** — a free SMTP relay, because Gmail will not send as a domain it
+cannot authenticate for:
 
 | Provider | Free tier | DKIM selector |
 | --- | --- | --- |
@@ -75,31 +61,60 @@ cannot authenticate for. Free tiers that include SMTP:
 | Brevo | 300/day | `mail._domainkey` |
 | SMTP2GO | 1,000/month | `s1`, `s2._domainkey` |
 
-Free tiers change — check at signup. Any of them is far more than a dozen
-pitches needs. You already use SMTP2GO on justmovein.com, judging by its DKIM
-records, so that is the path of least friction.
+Any is ample for a dozen pitches. **Resend** is the cleanest domain
+verification of the three. Avoid SMTP2GO here only because justmovein.com
+already uses it and you want these separate.
 
-1. Create the account and add railreach.co.uk as a sending domain.
-2. Add the SPF and DKIM records it gives you at Porkbun.
-3. Add DMARC (below).
+### Steps
+
+1. Porkbun → your domain → **Email Forwarding** → forward `ross@` to the inbox
+   you want replies in. Porkbun adds the MX records.
+2. Create the relay account, add railreach.co.uk as a sending domain.
+3. Add its SPF and DKIM records at Porkbun, plus DMARC (below).
 4. Gmail → Settings → Accounts → *Send mail as* → add `ross@railreach.co.uk`,
-   **untick** "Treat as an alias", and enter the provider's SMTP host, port 587,
+   **untick "Treat as an alias"**, then enter the relay's SMTP host, port 587,
    TLS, with the username and password it issued.
-5. Gmail sends a confirmation code to the address — Porkbun forwarding delivers
-   it to you. Paste it in.
+5. Gmail emails a confirmation code to the address; the forwarding delivers it.
+   Paste it in, and set it as default when writing to press.
+6. Verify: `python3 _build/outreach/check-email-dns.py --dkim resend`
 
-### DNS records at Porkbun (Option B)
+### DNS records at Porkbun
 
 | Type | Host | Value |
 | --- | --- | --- |
-| MX | `@` | added by Porkbun when you enable forwarding |
-| TXT | `@` | `v=spf1 include:<provider's SPF host> ~all` |
-| TXT | `<provider's selector>` | the DKIM value it gives you |
-| TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:ross@justmovein.com` |
-
-Then run the checker with `--dkim resend` (or `brevo`, `smtp2go`).
+| MX | `@` | added automatically when you enable forwarding |
+| TXT | `@` | `v=spf1 include:<relay's SPF host> ~all` — exactly one SPF record, ever |
+| TXT | `<relay's selector>` | the DKIM value it gives you |
+| TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:<an inbox you read>` |
 
 ---
+
+## Alternative: Zoho Mail's free plan
+
+A real, independent mailbox at `ross@railreach.co.uk`, nothing shared with
+anything. Zoho's "Forever Free Plan": 5 users, one custom domain, 5 GB per
+user, no credit card.
+
+The catch, stated plainly on their pricing page: **"IMAP/ POP/ Active Sync not
+included."** Free means webmail and the mobile app only — you cannot pull it
+into Gmail or Apple Mail. For outreach that is a genuine cost: a separate
+interface you have to remember to open while waiting on replies. Also marked
+"available only in select data centers", so check it covers the UK at signup.
+
+Cheapest paid Zoho tier is Mail Lite at US$1 per user per month, billed
+annually.
+
+---
+
+## If you would spend £30 a year
+
+**Porkbun Email at $36.00/year** removes every bit of the above complexity: a
+real mailbox on your own domain, IMAP so it works in any client, no relay, no
+forwarding hop, no third-party account, and nothing touching justmovein.com.
+
+You said no paid mailbox and that is a perfectly good call for four emails.
+But if this domain is going to be a thing you keep sending from, $3 a month is
+less than the time you will spend maintaining the free stack.
 
 ## Deliverability: the part that decides whether this works
 
